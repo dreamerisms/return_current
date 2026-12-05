@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Return Current β4.9.15</title>
+<title>Return Current β4.9.16</title>
 <style>
   :root{
     --iri-a:#9fe8ff; --iri-b:#e3b7ff; --iri-c:#ffd9a8; /* the glass material: never theme-colored */
@@ -2000,7 +2000,7 @@
         </div>
       </div>
       <button class="save-btn" id="saveSettings">Save & Connect</button>
-      <div class="settings-version">RETURN // CURRENT <span class="v-num" id="appVersionLabel">β4.9.15</span></div>
+      <div class="settings-version">RETURN // CURRENT <span class="v-num" id="appVersionLabel">β4.9.16</span></div>
     </div>
   </div>
 
@@ -4565,7 +4565,71 @@ function wireImageClear(btn, f){
     f.value = '';
     f._picked = false;
     f._uploadOk = false;
+    if(f._autogrow && state.currentWorkflow) growAutogrowSlots(state.currentWorkflow.fields);
     renderEditor();
+  });
+}
+
+/** Walk an image link back to the LoadImage it started from, through nodes that only pass
+ *  it along (an alpha join, a resize). Returns the loader's id, or null. */
+function traceImageLoader(apiGraph, startId){
+  let id = String(startId);
+  for(let hop = 0; hop < 6; hop++){
+    const node = apiGraph[id];
+    if(!node) return null;
+    if(/^LoadImage/.test(node.class_type || '')) return id;
+    const ins = node.inputs || {};
+    const next = ['image', 'images', 'pixels', 'image1', 'source'].map(k => ins[k]).find(v => Array.isArray(v));
+    if(!next) return null;
+    id = String(next[0]);
+  }
+  return null;
+}
+
+/** How many slots an autogrow socket really takes. Prefix templates state a max; named
+ *  templates (Qwen Image 2.1's image_1 to image_16) are limited by their list of names. */
+function autogrowLimit(spec){
+  const o = (Array.isArray(spec) && spec[1]) || {};
+  const t = o.template || {};
+  return Number(t.max) || (Array.isArray(t.names) && t.names.length) || Number(o.max) || 6;
+}
+
+/** Reference tiles for an autogrow socket: always exactly one empty tile waiting after the
+ *  filled ones, up to the node's limit. Filling it offers the next; clearing the last one
+ *  takes the spare away again, so the stack grows and shrinks with what you use. */
+function growAutogrowSlots(fields){
+  const bySocket = {};
+  fields.forEach(f => {
+    if(f.kind !== 'image' || !f._autogrow) return;
+    const k = (f._autogrowNode || f.nodeId) + '|' + f._autogrowKey;
+    (bySocket[k] = bySocket[k] || []).push(f);
+  });
+  Object.values(bySocket).forEach(list => {
+    let slots = list.slice().sort((a, b) => a._autogrowIdx - b._autogrowIdx);
+    const filled = s => !!String(s.value || '').trim();
+    // Drop surplus empty tiles off the end (only ones the app added), keeping a single spare
+    while(slots.length > 1 && slots[slots.length - 1]._isNewSlot &&
+          !filled(slots[slots.length - 1]) && !filled(slots[slots.length - 2])){
+      fields.splice(fields.indexOf(slots.pop()), 1);
+    }
+    const last = slots[slots.length - 1];
+    if(slots.every(filled) && slots.length < (last._autogrowMax || 6)){
+      const nextIdx = last._autogrowIdx + 1;
+      const owner = last._autogrowNode || last.nodeId;
+      fields.splice(fields.indexOf(last) + 1, 0, {
+        nodeId: owner, _autogrowNode: owner,
+        key: `${last._autogrowKey}.${last._autogrowPrefix}${nextIdx}`,
+        kind: 'image', label: '', value: '',
+        _imgRole: 30, _framePair: true,
+        _autogrow: true, _autogrowKey: last._autogrowKey, _autogrowIdx: nextIdx,
+        _autogrowPrefix: last._autogrowPrefix, _autogrowMax: last._autogrowMax,
+        _isNewSlot: true
+      });
+      slots.push(fields[fields.indexOf(last) + 1]);
+    }
+    // Number tiles by position, so a socket counting from 1 doesn't skip "Reference 2".
+    // The first tile keeps whatever name the workflow gave it.
+    slots.forEach((sl, n) => { if(n > 0 || !sl.label) sl.label = `Reference ${n + 1}`; });
   });
 }
 
@@ -4988,15 +5052,22 @@ function buildEditableFields(apiGraph, titleMap){
       const [, socket, prefix, idx] = m;
       const spec = def && def.input && ((def.input.optional || {})[socket] || (def.input.required || {})[socket]);
       const tpl = Array.isArray(spec) && spec[1] && spec[1].template;
-      const src = apiGraph[String(ins[key][0])];
-      if(!src || !/^LoadImage/.test(src.class_type || '')) continue;
-      const field = groups.find(f => f.kind === 'image' && String(f.nodeId) === String(ins[key][0]));
+      // A reference often passes through something on its way in (Qwen 2.1's example joins
+      // the loaded image with its mask first), so follow the image back to its loader
+      const srcId = traceImageLoader(apiGraph, ins[key][0]);
+      if(!srcId) continue;
+      const field = groups.find(f => f.kind === 'image' && String(f.nodeId) === String(srcId));
       if(!field) continue;
       field._autogrow = true;
+      field._autogrowNode = nid;   // the node that takes the references, not the loader
+      if(field._imgRole === undefined){
+        field._imgRole = 29; field._framePair = true;
+        field.label = field.label.replace(/^Input Image — /, '');   // "Reference 1", beside "Reference 2"
+      }
       field._autogrowKey = socket;
       field._autogrowPrefix = prefix;
       field._autogrowIdx = parseInt(idx);
-      field._autogrowMax = (tpl && tpl.max) || 6;
+      field._autogrowMax = autogrowLimit(spec);
     }
   }
 
@@ -5036,16 +5107,19 @@ function buildEditableFields(apiGraph, titleMap){
           // second "Reference 1" on screen, and an image dropped into it failed the node's
           // minimum frame count.
           if(isMotionSocket(key, inner)) continue;
-          const prefix = (spec[1].prefix) || (Object.keys(inner)[0] + '_');
+          const t = spec[1].template || {};
+          const firstName = (Array.isArray(t.names) && t.names[0]) || '';
+          const prefix = t.prefix || spec[1].prefix || (firstName ? firstName.replace(/\d+$/, '') : (Object.keys(inner)[0] + '_'));
+          const startIdx = firstName ? (parseInt((firstName.match(/(\d+)$/) || [])[1]) || 0) : 0;
           const already = Object.keys(ins).some(k => k.indexOf(key + '.') === 0);
           if(already) continue;
-          const graphKey = key + '.' + prefix + '0';
+          const graphKey = key + '.' + prefix + startIdx;
           groups.push({
             nodeId: nid, key: graphKey, kind: 'image',
             label: (LABELS[Object.keys(inner)[0]] || 'Reference') + ' 1',
             value: '', _imgRole: 30, _framePair: true,
-            _autogrow: true, _autogrowKey: key, _autogrowIdx: 0,
-            _autogrowPrefix: prefix, _autogrowMax: (spec[1].max) || 6,
+            _autogrow: true, _autogrowNode: nid, _autogrowKey: key, _autogrowIdx: startIdx,
+            _autogrowPrefix: prefix, _autogrowMax: autogrowLimit(spec),
             _isNewSlot: true
           });
           continue;
@@ -5072,34 +5146,8 @@ function buildEditableFields(apiGraph, titleMap){
     }
   })();
 
-  // An autogrow input takes more than it shows. Once every declared slot has an image,
-  // offer one more so references can be added without editing the workflow.
-  (function offerNextAutogrowSlot(){
-    const groups_ = groups;
-    const bySocket = {};
-    groups_.forEach(f => {
-      if(f.kind !== 'image' || !f._autogrow) return;
-      (bySocket[f._autogrowKey] = bySocket[f._autogrowKey] || []).push(f);
-    });
-    Object.keys(bySocket).forEach(key => {
-      const slots = bySocket[key].sort((a, b) => a._autogrowIdx - b._autogrowIdx);
-      const allFilled = slots.every(s => String(s.value || '').trim());
-      const last = slots[slots.length - 1];
-      if(!allFilled || !last || slots.length >= (last._autogrowMax || 6)) return;
-      const nextIdx = last._autogrowIdx + 1;
-      groups_.push({
-        nodeId: last.nodeId,
-        key: `${key}.${last._autogrowPrefix}${nextIdx}`,
-        kind: 'image',
-        label: `Reference ${nextIdx + 1}`,
-        value: '',
-        _imgRole: 30, _framePair: true,
-        _autogrow: true, _autogrowKey: key, _autogrowIdx: nextIdx,
-        _autogrowPrefix: last._autogrowPrefix, _autogrowMax: last._autogrowMax,
-        _isNewSlot: true
-      });
-    });
-  })();
+  // An autogrow input takes more than it shows: keep one empty tile after the filled ones
+  growAutogrowSlots(groups);
 
   // Bit depth only has a handful of legal values. A widget slot that has drifted can leave
   // the frame rate sitting in here, so anything outside the set falls back to 8.
@@ -7537,6 +7585,11 @@ async function handleImageFieldUpload(file, fieldIdx){
       wireImageClear(btn, f);
     }
     toast('Image uploaded to server');
+    if(f._autogrow){
+      const before = state.currentWorkflow.fields.length;
+      growAutogrowSlots(state.currentWorkflow.fields);
+      if(state.currentWorkflow.fields.length !== before) renderEditor();
+    }
   }catch(e){
     toast('⚠ Image upload failed — tap it and pick again');
     console.error('image upload:', e);

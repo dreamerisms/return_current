@@ -206,6 +206,11 @@ If your work is in this list and you'd like something corrected, credited differ
 
 *Versions run x.y.z. Bug fixes to a just-shipped feature don't get an entry.*
 
+### β4.9.16 — December 5, 2026
+- **Reference images grow and shrink.** Nodes that take a variable number of references now always show one empty tile after your filled ones. Fill it and the next appears; clear the last one and the spare goes away again. It stops at the node's own limit
+- **Extra references actually reach the node.** References added past the workflow's own were wired to the wrong node and quietly dropped. They now go into the encoder, each with its own loader
+- **References that pass through a node first are recognised.** Qwen 2.1's example runs Reference 1 through an alpha join before the encoder, which hid it from the reference stack, so no second tile was ever offered
+
 ### β4.9.15 — December 4, 2026
 - **Qwen Image 2.1 Omni edit example workflow.** Image editing from up to three reference photos, with the Omni Turbo LoRA (required, at 1.0) for 8-step results. The output takes the shape of your first reference automatically, with a **Megapixels** dial for its size, plus the DLSS and Upscale switches. The example prompt stays in as a template: say who or what to keep from the reference, then describe the change
 - **Encoders with their own negative box are read correctly.** Qwen Image 2.1's encoder carries both a prompt and a negative prompt and feeds both sides of the sampler, so the app filed its main prompt as a negative too: no ᛗ/ᛋ/⟲/∞ row, and the wrong label
