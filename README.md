@@ -206,6 +206,11 @@ If your work is in this list and you'd like something corrected, credited differ
 
 *Versions run x.y.z. Bug fixes to a just-shipped feature don't get an entry.*
 
+### β4.9.15 — December 4, 2026
+- **Qwen Image 2.1 Omni edit example workflow.** Image editing from up to three reference photos, with the Omni Turbo LoRA (required, at 1.0) for 8-step results. The output takes the shape of your first reference automatically, with a **Megapixels** dial for its size, plus the DLSS and Upscale switches. The example prompt stays in as a template: say who or what to keep from the reference, then describe the change
+- **Encoders with their own negative box are read correctly.** Qwen Image 2.1's encoder carries both a prompt and a negative prompt and feeds both sides of the sampler, so the app filed its main prompt as a negative too: no ᛗ/ᛋ/⟲/∞ row, and the wrong label
+- **Named number nodes become proper fields.** A Float or Int node you've titled (say "Megapixels") now shows under that name with the main controls, instead of as "value" in Advanced
+
 ### β4.9.14 — November 20, 2026
 - **Every unlocked seed rolls on Generate, not just the first.** Workflows with a wildcard prompt node (DPRandomGenerator, the `{ red | blue | green }` kind) have two seeds: the sampler's and the wildcard's. Only the sampler's was being rolled, so repeat generations kept making the same wildcard picks. Each seed now rolls on every run unless you've locked it with its own 🔒, and stays inside its node's own range (the wildcard seed tops out far lower than the sampler's)
 
