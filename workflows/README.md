@@ -37,7 +37,7 @@ Edit or re-pose from reference photos with Qwen Image 2.1. `QwenImage21_Omni_Edi
 - Text encoder: `qwen3vl_8b_int8_convrot.safetensors` in `models/text_encoders/Qwen2.1/`, loaded with type **qwen_image**
 - VAE: `qwen_image_2.1_vae_bf16.safetensors` in `models/vae/Qwen2.1/`
 - **Omni Turbo LoRA at 1.0 is required** with this model: `chatrlabs-omni-turbo-8step-fp32.safetensors` in `models/loras/qwen/2.1/`. Euler, simple, 8 steps, CFG 1
-- Up to three references: Reference 1 is wired and sets the output's shape; the app offers References 2 and 3 as optional boxes
+- Reference 1 is wired and sets the output's shape. Fill it and a Reference 2 tile appears, then 3, and so on; clearing the last one removes the spare. The encoder accepts up to 16, though two to four is the practical range for edits
 - **Megapixels** (default 1.0) sets the output size at the first reference's aspect ratio, on a 32-pixel grid
 - **DLSS Ray Reconstruction** and **Upscale** switches. The upscaler is set to scale by 2× rather than fixed dimensions, so it suits any reference shape
 - The example prompt is a template worth keeping: name what to keep from the reference ("the same adult woman… retaining her age, face, hair and natural build"), then describe pose, wardrobe, light and mood in plain sentences
