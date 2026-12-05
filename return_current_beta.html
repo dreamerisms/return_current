@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Return Current β4.9.14</title>
+<title>Return Current β4.9.15</title>
 <style>
   :root{
     --iri-a:#9fe8ff; --iri-b:#e3b7ff; --iri-c:#ffd9a8; /* the glass material: never theme-colored */
@@ -2000,7 +2000,7 @@
         </div>
       </div>
       <button class="save-btn" id="saveSettings">Save & Connect</button>
-      <div class="settings-version">RETURN // CURRENT <span class="v-num" id="appVersionLabel">β4.9.14</span></div>
+      <div class="settings-version">RETURN // CURRENT <span class="v-num" id="appVersionLabel">β4.9.15</span></div>
     </div>
   </div>
 
@@ -4892,6 +4892,9 @@ function buildEditableFields(apiGraph, titleMap){
     if(f.kind !== 'text') return;
     if(f.key === 'negative_prompt'){ f.negPrompt = true; return; }
     if(f.negPrompt) return; // already decided at build time
+    // An encoder that feeds both the positive and the negative (Qwen Image 2.1's has a prompt
+    // and a negative_prompt box) is not a negative node: its plain prompt is the positive one
+    if(promptRoles.neg.has(String(f.nodeId)) && promptRoles.pos.has(String(f.nodeId))) return;
     if(promptRoles.neg.has(String(f.nodeId))){
       f.negPrompt = true;
       if(/^Prompt\b/.test(f.label)) f.label = f.label.replace(/^Prompt/, 'Negative Prompt');
@@ -5236,6 +5239,17 @@ function buildEditableFields(apiGraph, titleMap){
     });
   }
 
+  // A number primitive someone bothered to name ("Megapixels") is a knob meant to be turned,
+  // not plumbing: show it under its name instead of as "value" in Advanced
+  groups.forEach(f => {
+    if(f.key !== 'value') return;
+    const owner = apiGraph[f.nodeId];
+    const t = titleMap[f.nodeId];
+    if(!owner || !/^Primitive(Float|Int)$/.test(owner.class_type || '') || !t || t === owner.class_type || /^(Float|Int)$/.test(t)) return;
+    f.label = t;
+    f.kind = 'number';
+    f.advanced = false;
+  });
   groups.sort((a, b) => {
     const pa = getFieldPriority(a);
     const pb = getFieldPriority(b);
